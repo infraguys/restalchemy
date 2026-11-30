@@ -86,6 +86,25 @@ The engine is created internally by `EngineFactory`. Close a directly created
 engine when finished. Garbage collection and normal interpreter exit also close
 its pool, before late Python finalization.
 
+### Optional JSON decoder
+
+PostgreSQL JSON decoding uses the psycopg default unless explicitly enabled:
+
+```ini
+[db]
+connection_use_orjson = true
+```
+
+This selects `orjson.loads` for `json` and `jsonb` on each connection,
+including replacement connections. It does not change JSON serialization or
+global psycopg adapters. The default is `false`; recreate the engine or restart
+the service after changing the option.
+
+For direct construction, use `PgSQLEngine(url, config={"use_orjson": True})`.
+The engine consumes this option before passing the remaining config to the pool.
+Validate application data before enabling: orjson is stricter about valid JSON,
+and integers outside its 64-bit range may be decoded as floating-point values.
+
 ### Connection timeouts
 
 `register_postgresql_db_opts()` registers connection, server, and TCP timeout

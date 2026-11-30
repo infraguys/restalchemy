@@ -14,9 +14,14 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
+import json
 from unittest import mock
 
+import orjson
 from oslo_config import cfg
+import psycopg
+from psycopg import adapt
+from psycopg import pq
 
 from restalchemy.common import config_opts
 from restalchemy.storage.sql import engines
@@ -104,6 +109,13 @@ class PostgreSQLFactoryConfigTestCase(base.BaseTestCase):
             engines.engine_factory.configure_postgresql_factory(self.conf)
         return configure_factory.call_args.kwargs["config"]
 
+    def test_orjson_is_disabled_by_default(self):
+        self.assertFalse(self._configure()["use_orjson"])
+
+    def test_orjson_can_be_enabled(self):
+        self.conf.set_override("connection_use_orjson", True, group="db")
+        self.assertTrue(self._configure()["use_orjson"])
+
     def test_connection_kwargs_are_omitted_by_default(self):
         config = self._configure()
 
@@ -186,3 +198,86 @@ class PostgreSQLFactoryConfigTestCase(base.BaseTestCase):
             "-c search_path=application -c statement_timeout=240000",
             config["kwargs"]["options"],
         )
+
+
+class PostgreSQLJSONLoaderTestCase(base.BaseTestCase):
+    def test_json_loaders_are_connection_local(self):
+        conn = mock.Mock()
+        conn.adapters = adapt.AdaptersMap(psycopg.adapters)
+        untouched = adapt.AdaptersMap(psycopg.adapters)
+        original_loaders = {
+            (name, fmt): untouched.get_loader(untouched.types[name].oid, fmt)
+            for name in ("json", "jsonb")
+            for fmt in (pq.Format.TEXT, pq.Format.BINARY)
+        }
+
+        engines.PgSQLEngine._conn_configure_callback(
+            conn, readonly=True, use_orjson=True
+        )
+
+        self.assertTrue(conn.read_only)
+        value = {
+            "text": "Привет 🌍",
+            "nested": [None, True, False, {"value": 1.25}],
+            "signed": -(2**63),
+            "unsigned": 2**64 - 1,
+        }
+        for (name, fmt), original in original_loaders.items():
+            with self.subTest(type=name, format=fmt):
+                oid = conn.adapters.types[name].oid
+                loader = conn.adapters.get_loader(oid, fmt)(oid, conn)
+                self.assertIs(loader._loads, orjson.loads)
+                for document in (value, None, [1, "text"], 42):
+                    payload = json.dumps(document).encode()
+                    if name == "jsonb" and fmt == pq.Format.BINARY:
+                        payload = b"\x01" + payload
+                    self.assertEqual(document, loader.load(payload))
+                self.assertIs(untouched.get_loader(oid, fmt), original)
+                self.assertIs(psycopg.adapters.get_loader(oid, fmt), original)
+
+        dumper = conn.adapters.get_dumper(dict, adapt.PyFormat.TEXT)
+        self.assertIs(dumper, engines.PgDictJsonbDumper)
+
+    def test_default_preserves_psycopg_loaders(self):
+        conn = mock.Mock()
+        conn.adapters = adapt.AdaptersMap(psycopg.adapters)
+
+        engines.PgSQLEngine._conn_configure_callback(conn)
+
+        for name in ("json", "jsonb"):
+            for fmt in (pq.Format.TEXT, pq.Format.BINARY):
+                oid = conn.adapters.types[name].oid
+                self.assertIs(
+                    conn.adapters.get_loader(oid, fmt),
+                    psycopg.adapters.get_loader(oid, fmt),
+                )
+
+    def test_pool_configures_each_connection_with_selected_decoder(self):
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), mock.patch.object(
+                engines.psycopg_pool, "ConnectionPool"
+            ) as pool:
+                config = {"min_size": 1, "use_orjson": enabled}
+                engine = engines.PgSQLEngine(
+                    "postgresql://user:pass@localhost/db", config=config
+                )
+                try:
+                    kwargs = pool.call_args.kwargs
+                    self.assertNotIn("use_orjson", kwargs)
+                    self.assertEqual(1, kwargs["min_size"])
+                    self.assertEqual(enabled, config["use_orjson"])
+                    for _ in range(2):
+                        conn = mock.Mock()
+                        conn.adapters = adapt.AdaptersMap(psycopg.adapters)
+                        kwargs["configure"](conn)
+                        oid = conn.adapters.types["jsonb"].oid
+                        loader = conn.adapters.get_loader(oid, pq.Format.TEXT)
+                        if enabled:
+                            self.assertIs(loader(oid, conn)._loads, orjson.loads)
+                        else:
+                            self.assertIs(
+                                loader,
+                                psycopg.adapters.get_loader(oid, pq.Format.TEXT),
+                            )
+                finally:
+                    engine.close()

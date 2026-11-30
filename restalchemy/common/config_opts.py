@@ -97,6 +97,11 @@ def register_postgresql_db_opts(
     )
 
     db_opt = [
+        cfg.BoolOpt(
+            "connection_use_orjson",
+            default=False,
+            help="Use orjson to decode PostgreSQL JSON values. Disabled by default.",
+        ),
         cfg.IntOpt(
             name="connection_pool_min_size",
             default=1,
