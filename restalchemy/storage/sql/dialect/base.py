@@ -273,12 +273,32 @@ class BaseUpdateCommand(AbstractDialectCommand):
         ]
 
     def get_values(self):
+        """
+        Retrieves the parameter values for the SQL UPDATE statement.
+
+        Values for the non-primary-key columns in SET come first, followed
+        by the primary key values in WHERE. Both follow the statement's
+        placeholder order.
+
+        :return: The parameter values in statement order.
+        :rtype: tuple
+        """
         pk_names = self._table.get_pk_names(session=self._session)
         return tuple(self._data[name] for name in self._columns) + tuple(
             self._ids[name] for name in pk_names
         )
 
     def get_statement(self):
+        """
+        Builds the SQL UPDATE statement for the supplied data.
+
+        SET contains the supplied non-primary-key columns. WHERE uses the
+        primary key columns to select the row. The dialect escapes the
+        column names and the statement uses "%s" placeholders for the values.
+
+        :return: The SQL statement to be used in the command execution.
+        :rtype: str
+        """
         column_names = [self._session.engine.escape(name) for name in self._columns]
         pk_names = self._table.get_escaped_pk_names(session=self._session)
         return self.EXPRESSION % (
