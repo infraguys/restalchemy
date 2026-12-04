@@ -493,19 +493,29 @@ class SQLStorableMixin(base.AbstractStorableMixin, metaclass=abc.ABCMeta):
             return
 
         self.validate()
+        if force:
+            self._update_all(session)
+        else:
+            self._update_changed(session)
+
+    def _update_all(self, session):
+        self._write_update(self.get_data_properties(), session)
+
+    def _update_changed(self, session):
         data_properties = self.get_data_properties()
-        if not force:
-            declarations = type(self).properties.properties
-            changed = {
-                name: prop for name, prop in data_properties.items() if prop.is_dirty()
-            }
-            if any(declarations[name].cowrite for name in changed):
-                changed.update(
-                    (name, prop)
-                    for name, prop in data_properties.items()
-                    if declarations[name].cowrite
-                )
-            data_properties = changed
+        declarations = type(self).properties.properties
+        changed = {
+            name: prop for name, prop in data_properties.items() if prop.is_dirty()
+        }
+        if any(declarations[name].cowrite for name in changed):
+            changed.update(
+                (name, prop)
+                for name, prop in data_properties.items()
+                if declarations[name].cowrite
+            )
+        self._write_update(changed, session)
+
+    def _write_update(self, data_properties, session):
         if not data_properties:
             return
 
