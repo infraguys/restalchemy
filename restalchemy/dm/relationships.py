@@ -69,10 +69,15 @@ class Relationship(BaseRelationship):
             self.set_value_force(value)
         else:
             self._value = None
-        self.__first_value = self.value
+        self._first_value = self.value
 
     def is_dirty(self):
-        return self.__first_value != self.value
+        return self._first_value != self.value
+
+    def _mark_clean(self):
+        previous = self._first_value
+        self._first_value = self.value
+        return lambda: setattr(self, "_first_value", previous)
 
     def _safe_value(self, value):
         if value is None or isinstance(value, self._type):

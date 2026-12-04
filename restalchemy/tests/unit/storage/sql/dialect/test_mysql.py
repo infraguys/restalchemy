@@ -58,9 +58,8 @@ EXTENDED_FAKE_TABLE = tables.SQLTable(
 
 
 FAKE_VALUES = [True, 111, "field2", "uuid"]
-FAKE_PK_VALUES = ["uuid"]
-EXTENDED_FAKE_VALUES = [True, 111, "field2", "tenant_id", "uuid"]
-EXTENDED_FAKE_PK_VALUES = ["uuid", "tenant_id"]
+FAKE_PK_VALUES = {"uuid": "uuid"}
+EXTENDED_FAKE_PK_VALUES = {"uuid": "uuid", "tenant_id": "tenant_id"}
 
 
 class AbstractDialectCommandTestMixin:
@@ -117,7 +116,7 @@ class MySQLUpdateTestCase(base.BaseTestCase, AbstractDialectCommandTestMixin):
         self.target = mysql.MySQLUpdate(
             TABLE,
             FAKE_PK_VALUES,
-            FAKE_VALUES,
+            {"field_str": "field2", "field_bool": True, "field_int": 111},
             session=fixtures.SessionFixture(),
         )
 
@@ -135,16 +134,19 @@ class MySQLUpdateMultipleIdTestCase(base.BaseTestCase, AbstractDialectCommandTes
         self.target = mysql.MySQLUpdate(
             TABLE,
             EXTENDED_FAKE_PK_VALUES,
-            EXTENDED_FAKE_VALUES,
+            {"field_str": "field2"},
             session=fixtures.SessionFixture(),
         )
 
     def test_statement(self):
         self.assertEqual(
             self.target.get_statement(),
-            "UPDATE `FAKE_TABLE` SET `field_bool` = %s, `field_int` = %s, "
-            "`field_str` = %s WHERE `tenant_id` = %s AND `uuid` = %s",
+            "UPDATE `FAKE_TABLE` SET `field_str` = %s "
+            "WHERE `tenant_id` = %s AND `uuid` = %s",
         )
+
+    def test_values(self):
+        self.assertEqual(self.target.get_values(), ("field2", "tenant_id", "uuid"))
 
 
 class MySQLDeleteTestCase(base.BaseTestCase, AbstractDialectCommandTestMixin):
@@ -170,7 +172,7 @@ class MySQLDeleteMultipleIdTestCase(base.BaseTestCase, AbstractDialectCommandTes
 
         self.target = mysql.MySQLDelete(
             TABLE,
-            EXTENDED_FAKE_VALUES,
+            EXTENDED_FAKE_PK_VALUES,
             session=fixtures.SessionFixture(),
         )
 
