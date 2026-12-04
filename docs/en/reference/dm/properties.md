@@ -30,7 +30,7 @@ Base abstract interface for all properties:
 
 - `value` (property): get/set the current value.
 - `set_value_force(value)`: assign a value bypassing read-only and ID checks.
-- `is_dirty()`: check if the value has changed since initialization.
+- `is_dirty()`: check if the value has changed since initialization or the last SQL write.
 - `is_prefetch()` (class method): whether the property participates in prefetching.
 
 ### `Property`
@@ -56,7 +56,7 @@ Key behavior:
 - `property_type` must be an instance of `types.BaseType`.
 - `default` may be a value or a callable; for callables it is evaluated once.
 - If `value` is provided, it overrides `default`.
-- If `mutable=False`, the initial value is deep-copied for dirty tracking.
+- If `mutable=True`, the initial value is deep-copied for dirty tracking.
 - `is_required()` and `is_read_only()` describe validation rules.
 - Assigning invalid values raises `TypeError` from `restalchemy.common.exceptions`.
 
@@ -85,6 +85,10 @@ Specialization of `Property` used for ID fields:
 Instances of `PropertyCreator` are what you actually assign to model class attributes.
 
 ### `property()`
+
+Set `cowrite=True` to place the property in the model's group of columns
+that are written together when one of them changes. The default is `False`.
+See [SQL model updates](../storage/sql-orm.md#sqlstorablemixin).
 
 The main factory function used in models:
 

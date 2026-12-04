@@ -120,8 +120,39 @@ class SessionQueryCache:
         return self.__query_cache[query_hash]
 
 
-class PgSQLSession:
+class _TransactionalSession:
+    """Keep SQL writes and model dirty baselines in the same transaction."""
+
+    def __init__(self):
+        self._model_rollback_actions = []
+
+    def _model_savepoint(self):
+        return len(self._model_rollback_actions)
+
+    def _restore_model_state(self, savepoint=0):
+        for action in reversed(self._model_rollback_actions[savepoint:]):
+            action()
+        del self._model_rollback_actions[savepoint:]
+
+    def _on_rollback(self, action):
+        self._model_rollback_actions.append(action)
+
+    def commit(self):
+        self._conn.commit()
+        self._model_rollback_actions.clear()
+
+    def rollback(self):
+        self._conn.rollback()
+        self._restore_model_state()
+
+    def close(self):
+        self._engine.close_connection(self._conn)
+        self._restore_model_state()
+
+
+class PgSQLSession(_TransactionalSession):
     def __init__(self, engine):
+        super().__init__()
         self._engine = engine
         self._conn = self._engine.get_connection()
         self._cursor = self._conn.cursor(row_factory=pg_rows.dict_row)
@@ -211,18 +242,10 @@ class PgSQLSession:
         self._cursor.executemany(statement, values)
         return self._cursor
 
-    def commit(self):
-        self._conn.commit()
 
-    def rollback(self):
-        self._conn.rollback()
-
-    def close(self):
-        self._engine.close_connection(self._conn)
-
-
-class MySQLSession:
+class MySQLSession(_TransactionalSession):
     def __init__(self, engine):
+        super().__init__()
         self._engine = engine
         self._conn = self._engine.get_connection()
         self._cursor = self._conn.cursor(dictionary=True, buffered=True)
@@ -322,15 +345,6 @@ class MySQLSession:
         )
         self._cursor.executemany(statement, values)
         return self._cursor
-
-    def rollback(self):
-        self._conn.rollback()
-
-    def commit(self):
-        self._conn.commit()
-
-    def close(self):
-        self._engine.close_connection(self._conn)
 
 
 @contextlib.contextmanager

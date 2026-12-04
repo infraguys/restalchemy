@@ -89,7 +89,11 @@ turn.
   - If the instance is not yet saved, calls `insert()`.
   - Otherwise calls `update()`.
 - `update(session=None, force=False)`
-  - Updates the row when the model is dirty or `force=True`.
+  - Updates only changed columns of an existing row by default.
+  - If a changed property or relationship has `cowrite=True`, also writes
+    every other property and relationship declared with `cowrite=True` on
+    that model, using their current values.
+  - `force=True` explicitly writes all non-ID columns.
   - Validates the model before updating.
   - Ensures exactly one row is updated (otherwise raises).
 - `delete(session=None)`
@@ -97,6 +101,10 @@ turn.
 - `restore_from_storage(**kwargs)` (class method)
   - Converts database row values (simple types) to DM property values.
   - Constructs a model instance marked as saved.
+
+This is a breaking change from versions that rewrote all columns on ordinary
+updates. Existing declarations default to `cowrite=False`. Identifiers are used
+to select the row; changing columns on that row does not save related objects.
 
 ### Object collection binding
 

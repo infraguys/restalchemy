@@ -34,6 +34,8 @@ Arguments:
 - Positional `*args`: typically model classes used for validation.
 - Keyword arguments:
   - `prefetch`: if `True`, uses `PrefetchRelationship` as property class.
+  - `cowrite`: if `True`, writes this relationship's foreign key together with the
+    model's other `cowrite` columns whenever one changes. Defaults to `False`.
   - `required`, `read_only`, `default`, etc.
 
 Under the hood this function:
@@ -69,7 +71,7 @@ Behavior:
 
 - Accepts `None` or an instance of `property_type`.
 - Enforces `required` and `read_only` flags.
-- Tracks `is_dirty()` by comparing current value with the initial value.
+- Tracks `is_dirty()` by comparing the current value with the initial or last written value.
 - Exposes `property_type` (`get_property_type()` returns the model class).
 
 If you pass a value of the wrong type, a `TypeError` is raised.

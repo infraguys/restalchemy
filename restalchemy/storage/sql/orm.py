@@ -453,6 +453,15 @@ class SQLStorableMixin(base.AbstractStorableMixin, metaclass=abc.ABCMeta):
         object.__setattr__(obj, "_saved", True)
         return obj
 
+    @staticmethod
+    def _mark_clean(props, session):
+        for prop in props:
+            if not prop.is_dirty():
+                continue
+            undo = prop._mark_clean()
+            if undo is not None:
+                session._on_rollback(undo)
+
     @base.error_catcher
     @base.dead_lock_catcher
     def insert(self, session=None):
@@ -467,7 +476,10 @@ class SQLStorableMixin(base.AbstractStorableMixin, metaclass=abc.ABCMeta):
                 # TODO(efrolov): Check result
             except exc.Conflict as e:
                 raise exceptions.ConflictRecords(model=self, msg=str(e))
-            self._saved = True
+            self._mark_clean(self.properties.values(), s)
+            if not self._saved:
+                self._saved = True
+                s._on_rollback(lambda: setattr(self, "_saved", False))
 
     def save(self, session=None):
         # TODO(efrolov): Add filters parameters.
@@ -477,26 +489,56 @@ class SQLStorableMixin(base.AbstractStorableMixin, metaclass=abc.ABCMeta):
     @base.dead_lock_catcher
     def update(self, session=None, force=False):
         # TODO(efrolov): Add filters parameters.
-        if self.is_dirty() or force:
-            self.validate()
-            with self._get_engine().session_manager(session=session) as s:
-                try:
-                    result = self.get_table().update(
-                        engine=self._get_engine(),
-                        ids=self._get_prepared_data(self.get_id_properties()),
-                        data=self._get_prepared_data(self.get_data_properties()),
-                        session=s,
-                    )
-                except exc.Conflict as e:
-                    raise exceptions.ConflictRecords(model=self, msg=str(e))
-                if result.get_count() == 0:
-                    _filters = {
-                        name: dm_filters.EQ(prop.value)
-                        for name, prop in self.get_id_properties().items()
-                    }
-                    type(self).objects.get_one(filters=_filters, session=s)
-                if result.get_count() > 1:
-                    raise exceptions.MultipleUpdatesDetected(model=self, filters={})
+        if not (self.is_dirty() or force):
+            return
+
+        self.validate()
+        if force:
+            self._update_all(session)
+        else:
+            self._update_changed(session)
+
+    def _update_all(self, session):
+        self._write_update(self.get_data_properties(), session)
+
+    def _update_changed(self, session):
+        data_properties = self.get_data_properties()
+        declarations = type(self).properties.properties
+        changed = {
+            name: prop for name, prop in data_properties.items() if prop.is_dirty()
+        }
+        if any(declarations[name].cowrite for name in changed):
+            changed.update(
+                (name, prop)
+                for name, prop in data_properties.items()
+                if declarations[name].cowrite
+            )
+        self._write_update(changed, session)
+
+    def _write_update(self, data_properties, session):
+        if not data_properties:
+            return
+
+        with self._get_engine().session_manager(session=session) as s:
+            try:
+                result = self.get_table().update(
+                    engine=self._get_engine(),
+                    ids=self._get_prepared_data(self.get_id_properties()),
+                    data=self._get_prepared_data(data_properties),
+                    session=s,
+                )
+            except exc.Conflict as e:
+                raise exceptions.ConflictRecords(model=self, msg=str(e))
+            updated_count = result.get_count()
+            if updated_count == 0:
+                _filters = {
+                    name: dm_filters.EQ(prop.value)
+                    for name, prop in self.get_id_properties().items()
+                }
+                type(self).objects.get_one(filters=_filters, session=s)
+            elif updated_count > 1:
+                raise exceptions.MultipleUpdatesDetected(model=self, filters={})
+            self._mark_clean(data_properties.values(), s)
 
     @base.error_catcher
     @base.dead_lock_catcher
