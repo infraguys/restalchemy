@@ -54,11 +54,6 @@ class FakeRestoreModelWithUUID(FakeRestoreModel, models.ModelWithUUID):
     pass
 
 
-class FakeDirtyRestoreModelWithUUID(FakeRestoreModel, models.ModelWithUUID):
-    def is_dirty(self):
-        return True
-
-
 class TestRestoreModelTestCase(base.BaseTestCase):
     def test_init_should_not_be_called(self):
         model = FakeRestoreModel.restore_from_storage(a=FAKE_VALUE_A, b=FAKE_VALUE_B)
@@ -233,7 +228,7 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_insert_mock.side_effect = dialect_exc.BaseException(
             code=0, message="Unknown error"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
         self.assertRaises(exceptions.UnknownStorageException, model.insert)
@@ -245,9 +240,10 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_update_mock.side_effect = dialect_exc.BaseException(
             code=0, message="Unknown error"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
+        model.a = FAKE_VALUE_B
         self.assertRaises(exceptions.UnknownStorageException, model.update)
 
     @mock.patch("restalchemy.storage.sql.tables.SQLTable.delete")
@@ -257,7 +253,7 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_delete_mock.side_effect = dialect_exc.BaseException(
             code=1213, message="Unknown error"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
         self.assertRaises(exceptions.UnknownStorageException, model.delete)
@@ -269,7 +265,7 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_insert_mock.side_effect = dialect_exc.Conflict(
             code=1062, message="Conflict is found"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
         self.assertRaises(exceptions.ConflictRecords, model.insert)
@@ -281,9 +277,10 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_update_mock.side_effect = dialect_exc.Conflict(
             code=1062, message="Conflict is found"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
+        model.a = FAKE_VALUE_B
         self.assertRaises(exceptions.ConflictRecords, model.update)
 
     @mock.patch("restalchemy.storage.sql.tables.SQLTable.insert")
@@ -293,7 +290,7 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_insert_mock.side_effect = dialect_exc.DeadLock(
             code=1213, message="Deadlock is found"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
         self.assertRaises(exceptions.DeadLock, model.insert)
@@ -305,9 +302,10 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_update_mock.side_effect = dialect_exc.DeadLock(
             code=1213, message="Deadlock is found"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
+        model.a = FAKE_VALUE_B
         self.assertRaises(exceptions.DeadLock, model.update)
 
     @mock.patch("restalchemy.storage.sql.tables.SQLTable.delete")
@@ -317,7 +315,7 @@ class TestModelErrorHandlingCase(base.BaseTestCase):
         model_delete_mock.side_effect = dialect_exc.DeadLock(
             code=1213, message="Deadlock is found"
         )
-        model = FakeDirtyRestoreModelWithUUID.restore_from_storage(
+        model = FakeRestoreModelWithUUID.restore_from_storage(
             a=FAKE_VALUE_A, b=FAKE_VALUE_B
         )
         self.assertRaises(exceptions.DeadLock, model.delete)

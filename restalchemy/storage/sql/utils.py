@@ -80,6 +80,7 @@ def savepoint(
 
     session = ctx.get_session()
     session.execute(savepoint_exp, ())
+    model_savepoint = session._model_savepoint()
 
     success = False
 
@@ -89,6 +90,7 @@ def savepoint(
     except Exception:
         LOG.error("Exception occurred, rolling back to savepoint")
         session.execute(rollback_exp, ())
+        session._restore_model_state(model_savepoint)
         raise
     finally:
         if not success or not defer_release:

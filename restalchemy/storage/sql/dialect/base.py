@@ -266,55 +266,25 @@ class BaseUpdateCommand(AbstractDialectCommand):
         """
         super().__init__(table, data, session=session)
         self._ids = ids
+        self._columns = [
+            name
+            for name in table.get_column_names(session, with_pk=False)
+            if name in data
+        ]
 
     def get_values(self):
-        """
-        Retrieves the values to be updated in the SQL command.
-
-        This method iterates over the column names of the table (excluding the
-        primary key) and collects the corresponding data values into a tuple.
-        Additionally, it collects the primary key values from the `_ids` attr
-        into the same tuple. These values are then used as the data to be
-        updated in the SQL statement.
-
-        :return: A tuple of values corresponding to the column names of the
-            table.
-        :rtype: tuple
-        """
-        values = ()
-        column_names = self._table.get_column_names(
-            self._session,
-            with_pk=False,
-        )
         pk_names = self._table.get_pk_names(session=self._session)
-        for column_name in column_names:
-            values += (self._data[column_name],)
-        for column_name in pk_names:
-            values += (self._ids[column_name],)
-        return values
+        return tuple(self._data[name] for name in self._columns) + tuple(
+            self._ids[name] for name in pk_names
+        )
 
     def get_statement(self):
-        """
-        Retrieves the SQL statement to be used in the command execution.
-
-        This method constructs the SQL statement to be used in the command
-        execution by inserting the table name, column names, and primary key
-        names into the EXPRESSION template string. The column names are escaped
-        according to the dialect's escaping rules, and the placeholders for the
-        values are created by repeating the string "%s" for each column.
-
-        :return: The SQL statement to be used in the command execution.
-        :rtype: str
-        """
-        column_names = self._table.get_escaped_column_names(
-            session=self._session,
-            with_pk=False,
-        )
+        column_names = [self._session.engine.escape(name) for name in self._columns]
         pk_names = self._table.get_escaped_pk_names(session=self._session)
         return self.EXPRESSION % (
             self._table.name,
-            ", ".join([f"{name} = %s" for name in column_names]),
-            " AND ".join([f"{name} = %s" for name in pk_names]),
+            ", ".join(f"{name} = %s" for name in column_names),
+            " AND ".join(f"{name} = %s" for name in pk_names),
         )
 
 

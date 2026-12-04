@@ -63,6 +63,9 @@ class AbstractProperty(metaclass=PropertyMeta):
     def is_dirty(self):
         pass
 
+    def _mark_clean(self):
+        return None
+
     @classmethod
     def is_prefetch(cls):
         return False
@@ -118,11 +121,17 @@ class Property(BaseProperty):
             self.set_value_force(default())
         else:
             self.set_value_force(default)
+        self._mutable = mutable
         self._first_value = copy.deepcopy(self.value) if mutable else self.value
         self._example = example
 
     def is_dirty(self):
         return self._first_value != self.value
+
+    def _mark_clean(self):
+        previous = self._first_value
+        self._first_value = copy.deepcopy(self.value) if self._mutable else self.value
+        return lambda: setattr(self, "_first_value", previous)
 
     def _safe_value(self, value):
         if value is None or self._type.validate(value):
@@ -190,6 +199,7 @@ class PropertyCreator:
         self._args = args
         self._kwargs = kwargs
         self._prefetch = kwargs.pop("prefetch", False)
+        self.cowrite = bool(kwargs.pop("cowrite", False))
 
         # A declaration is read once and built from per model, so
         # everything about it that does not depend on the value is settled
@@ -243,6 +253,7 @@ class PropertyCreator:
         prop._type = self._property_type
         prop._required = self._required
         prop._read_only = self._read_only
+        prop._mutable = self._mutable
         prop._value = value
         prop._first_value = first_value
         prop._example = self._example
@@ -276,6 +287,7 @@ class PropertyCreator:
         prop._type = property_type
         prop._required = self._required
         prop._read_only = self._read_only
+        prop._mutable = self._mutable
         prop._value = value
         prop._first_value = copy.deepcopy(value) if self._mutable else value
         prop._example = self._example
