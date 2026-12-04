@@ -70,6 +70,28 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
         assert stored.notes == "other writer"
         assert stored.label == "another label"
 
+    def test_force_update_writes_all_fields_from_a_clean_model(self):
+        document = CassiDocument(title="original title", notes="original notes")
+        document.save()
+        target = CassiTarget()
+        target.save()
+
+        another = self.get_document(document)
+        another.title = "new title"
+        another.notes = "new notes"
+        another.label = "new label"
+        another.target = target
+        another.save()
+
+        assert not document.is_dirty()
+        document.update(force=True)
+
+        stored = self.get_document(document)
+        assert stored.title == "original title"
+        assert stored.notes == "original notes"
+        assert stored.label == "original"
+        assert stored.target is None
+
     def test_changed_cowrite_property_rewrites_the_group_and_other_changes(self):
         target = CassiTarget()
         target.save()
@@ -116,6 +138,18 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
 
         assert self.get_document(document).title == "original"
 
+    def test_repeated_save_compares_with_the_last_write_in_the_transaction(self):
+        document = CassiDocument(title="original", notes="original")
+        document.save()
+
+        with contexts.Context().session_manager() as session:
+            document.title = "new title"
+            document.save(session=session)
+            document.title = "original"
+            document.save(session=session)
+
+        assert self.get_document(document).title == "original"
+
     def test_repeated_save_tracks_in_place_changes(self):
         target = CassiTarget(details={"value": "original"})
         target.save()
@@ -139,10 +173,19 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
             RuntimeError, match="abort transaction"
         ), contexts.Context().session_manager() as session:
             document.save(session=session)
+            document.notes = "edited after insert"
             raise RuntimeError("abort transaction")
 
+        assert document._saved is False
+        assert document.title == "new title"
+        assert document.notes == "edited after insert"
+        assert document.properties["title"].is_dirty()
+        assert document.properties["notes"].is_dirty()
+
         document.save()
-        assert self.get_document(document).title == "new title"
+        stored = self.get_document(document)
+        assert stored.title == "new title"
+        assert stored.notes == "edited after insert"
 
     def test_save_after_rollback_retries_the_update(self):
         document = CassiDocument(title="original", notes="original")
