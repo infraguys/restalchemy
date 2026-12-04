@@ -529,13 +529,14 @@ class SQLStorableMixin(base.AbstractStorableMixin, metaclass=abc.ABCMeta):
                 )
             except exc.Conflict as e:
                 raise exceptions.ConflictRecords(model=self, msg=str(e))
-            if result.get_count() == 0:
+            updated_count = result.get_count()
+            if updated_count == 0:
                 _filters = {
                     name: dm_filters.EQ(prop.value)
                     for name, prop in self.get_id_properties().items()
                 }
                 type(self).objects.get_one(filters=_filters, session=s)
-            if result.get_count() > 1:
+            elif updated_count > 1:
                 raise exceptions.MultipleUpdatesDetected(model=self, filters={})
             self._mark_clean(data_properties.values(), s)
 

@@ -1,3 +1,6 @@
+import datetime
+from unittest import mock
+
 import pytest
 
 from restalchemy.common import contexts
@@ -6,6 +9,7 @@ from restalchemy.dm import models
 from restalchemy.dm import properties
 from restalchemy.dm import relationships
 from restalchemy.dm import types
+from restalchemy.storage import exceptions
 from restalchemy.storage.sql import orm
 from restalchemy.storage.sql import utils
 from restalchemy.tests.functional import base
@@ -27,6 +31,10 @@ class CassiDocument(models.ModelWithUUID, orm.SQLStorableMixin):
     target = relationships.relationship(CassiTarget, prefetch=True, cowrite=True)
 
 
+class CassiTimestampedDocument(models.ModelWithTimestamp, CassiDocument):
+    pass
+
+
 class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
     @classmethod
     def setUpClass(cls):
@@ -44,13 +52,15 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
                     title VARCHAR(255) NOT NULL,
                     notes VARCHAR(255) NOT NULL,
                     label VARCHAR(255),
-                    target CHAR(36)
+                    target CHAR(36),
+                    created_at TIMESTAMP(6),
+                    updated_at TIMESTAMP(6)
                 )
             """)
 
     @staticmethod
     def get_document(document):
-        return CassiDocument.objects.get_one(
+        return type(document).objects.get_one(
             filters={"uuid": filters.EQ(document.uuid)}
         )
 
@@ -70,8 +80,73 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
         assert stored.notes == "other writer"
         assert stored.label == "another label"
 
+    def test_partial_update_of_deleted_row_raises(self):
+        document = CassiDocument(title="original", notes="original")
+        document.save()
+        self.get_document(document).delete()
+
+        document.title = "new title"
+        with pytest.raises(exceptions.RecordNotFound):
+            document.save()
+
+        assert document.properties["title"].is_dirty()
+
+    def test_partial_update_accepts_an_already_stored_value(self):
+        document = CassiDocument(title="original", notes="original")
+        document.save()
+        another = self.get_document(document)
+        another.title = "new title"
+        another.notes = "other writer"
+        another.save()
+        document.title = "new title"
+
+        get_one = orm.ObjectCollection.get_one
+
+        def get_one_with_followup_query(collection, *args, **kwargs):
+            stored = get_one(collection, *args, **kwargs)
+            # Loading a model can issue another query on the same cursor.
+            kwargs["session"].execute("SELECT 1 AS value UNION ALL SELECT 2").fetchall()
+            return stored
+
+        with mock.patch.object(
+            orm.ObjectCollection, "get_one", get_one_with_followup_query
+        ):
+            document.save()
+
+        assert not document.is_dirty()
+        assert self.get_document(document).notes == "other writer"
+
+    def test_partial_update_writes_updated_at_and_clean_save_leaves_it(self):
+        initial_time = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+        document = CassiTimestampedDocument(
+            title="original",
+            notes="original",
+            created_at=initial_time,
+            updated_at=initial_time,
+        )
+        document.save()
+
+        document.title = "new title"
+        document.save()
+
+        stored = self.get_document(document)
+        assert stored.title == "new title"
+        assert stored.created_at == initial_time
+        assert stored.updated_at == document.updated_at
+        assert stored.updated_at > initial_time
+
+        document.save()
+
+        assert self.get_document(document).updated_at == stored.updated_at
+
     def test_force_update_writes_all_fields_from_a_clean_model(self):
-        document = CassiDocument(title="original title", notes="original notes")
+        initial_time = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+        document = CassiTimestampedDocument(
+            title="original title",
+            notes="original notes",
+            created_at=initial_time,
+            updated_at=initial_time,
+        )
         document.save()
         target = CassiTarget()
         target.save()
@@ -91,6 +166,9 @@ class PartialUpdatesTestCase(base.BaseDBEngineTestCase):
         assert stored.notes == "original notes"
         assert stored.label == "original"
         assert stored.target is None
+        assert stored.created_at == initial_time
+        assert stored.updated_at == document.updated_at
+        assert stored.updated_at > initial_time
 
     def test_changed_cowrite_property_rewrites_the_group_and_other_changes(self):
         target = CassiTarget()
