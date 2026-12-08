@@ -25,8 +25,10 @@ from urllib import parse
 import weakref
 
 from mysql.connector import pooling
+import orjson
 from psycopg.types.json import Jsonb
 from psycopg.types.json import JsonbDumper
+from psycopg.types.json import set_json_loads
 import psycopg_pool
 
 from restalchemy.common import constants as c
@@ -398,12 +400,16 @@ class PgSQLEngine(AbstractEngine):
         if "open" not in self._config:
             self._config["open"] = True
 
+        pool_config = self._config.copy()
+        use_orjson = pool_config.pop("use_orjson", False)
         self._pool = psycopg_pool.ConnectionPool(
             conninfo=db_url,
             configure=functools.partial(
-                self._conn_configure_callback, readonly=self.readonly
+                self._conn_configure_callback,
+                readonly=self.readonly,
+                use_orjson=use_orjson,
             ),
-            **self._config,
+            **pool_config,
         )
         # Close before late interpreter finalization, while threads can be joined.
         # The callback must not retain this engine through the pool.
@@ -411,8 +417,10 @@ class PgSQLEngine(AbstractEngine):
         self._pool.wait()
 
     @staticmethod
-    def _conn_configure_callback(conn, readonly=False):
+    def _conn_configure_callback(conn, readonly=False, use_orjson=False):
         conn.adapters.register_dumper(dict, PgDictJsonbDumper)
+        if use_orjson:
+            set_json_loads(orjson.loads, context=conn)
         if readonly:
             conn.read_only = True
 
@@ -611,6 +619,7 @@ class EngineFactory(singletons.InheritSingleton):
                          operate in readonly mode. Defaults to False.
         """
         pool_config = {
+            "use_orjson": conf[section].connection_use_orjson,
             "min_size": conf[section].connection_pool_min_size,
             "max_size": conf[section].connection_pool_max_size,
             "open": conf[section].connection_pool_open,
